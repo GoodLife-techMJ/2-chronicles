@@ -1,0 +1,41 @@
+// 歷代志下的器物：藍色、紫色、朱紅色線織的幔子；十分之一堆起來的穀子；城樓上的機器；殿院裡的銅臺
+import { C, E, P, PLUG, newCanvas, paint, rng } from './art.js';
+import { T } from './engine.js';
+import { Actor, P as sparks, P2, R, bg, glow, onUpdate, play, tween } from './kit.js';
+import { stage } from './world.js';
+
+const flat = { noInk: 1 }, GOLD = ['#7c4c10', '#b87c1c', '#e8b83c', '#fff0a4'], BRONZE = ['#4c2814', '#80481c', '#b8742c', '#eab45c'], CEDAR = ['#4c2414', '#7c3c20', '#a85c30', '#d08c50'], IRON = ['#30343c', '#50565f', '#7c848c', '#a8b0b8'], WHEAT = ['#8c6420', '#b88c34', '#dcb458', '#f8dc90'], WOOD = ['#3c2616', '#5c3c22', '#7c5430', '#a07446'];
+Object.assign(PLUG, {
+  // 積成堆壘：1 小堆 … 4 大堆，穀子、葡萄、油瓶都在裡面
+  titheheap: size => { const n = +size || 1, W = 60 + n * 26, H = 26 + n * 17, parts = [], random = rng(n * 7), rows = 2 + n; for (let row = 0; row < rows; row++) { const wide = W * (1 - row / (rows + 0.6)) - 8, count = Math.max(1, Math.round(wide / 11)); for (let i = 0; i < count; i++) { const x = W / 2 + (i - (count - 1) / 2) * 11 + (random() - 0.5) * 3, y = H - 7 - row * (H - 12) / rows, pick = random(); if (pick < 0.62) { parts.push(P([[x - 6, y + 7], [x - 3, y - 2], [x + 3, y - 2], [x + 6, y + 7]], WHEAT), P([[x - 3, y - 2], [x - 6, y - 9], [x, y - 7], [x + 6, y - 9], [x + 3, y - 2]], WHEAT, { bias: 0.1 }), P([[x - 4, y - 2], [x + 4, y - 2], [x + 4, y], [x - 4, y]], ['#6c3c1c', '#8c5424', '#a86c30', '#c88c48'], flat)); } else if (pick < 0.82) parts.push(E(x, y, 6, 7, ['#8c4424', '#b0643c', '#d08858', '#eab080']), P([[x - 3, y - 8], [x + 3, y - 8], [x + 3, y - 5], [x - 3, y - 5]], ['#6c3018', '#8c4424', '#b0643c', '#d08858'], flat)); else for (let k = 0; k < 6; k++) parts.push(E(x + (k % 3 - 1) * 3.4, y + Math.floor(k / 3) * 3.4, 2.1, 2.1, ['#3c1c4c', '#643078', '#9050a4', '#c088d0'])); } } return paint(W, H, parts); },
+  // 城樓上射箭發石的機器
+  engine: () => paint(84, 58, [P([[6, 50], [78, 50], [78, 56], [6, 56]], WOOD), E(18, 53, 5, 5, WOOD), E(66, 53, 5, 5, WOOD), P([[24, 50], [30, 18], [35, 18], [35, 50]], WOOD), P([[50, 50], [44, 18], [39, 18], [39, 50]], WOOD, { bias: -0.1 }), C(37, 22, 76, 6, 2.6, 2, WOOD), C(37, 22, 14, 34, 2.6, 2.4, WOOD), E(76, 7, 6, 4, CEDAR), E(76, 4, 4.4, 4, IRON), E(37, 22, 4, 4, BRONZE), P([[8, 32], [20, 32], [18, 42], [10, 42]], IRON)]),
+  // 所羅門在院中造的銅臺，長五肘、寬五肘、高三肘
+  bronzestage: () => paint(104, 40, [P([[4, 12], [100, 12], [100, 39], [4, 39]], BRONZE), P([[0, 5], [104, 5], [104, 13], [0, 13]], BRONZE, { bias: 0.12 }), ...Array.from({ length: 6 }, (_, i) => P([[9 + i * 15.4, 17], [20 + i * 15.4, 17], [20 + i * 15.4, 34], [9 + i * 15.4, 34]], BRONZE, { bias: -0.14 }))]),
+});
+// ── 幔子：布是一格一格織的，可以往兩邊拉開 ──
+const VEIL_VERTEX = `attribute vec2 seat;uniform float open,clock,width,high;varying vec2 vSeat;varying float vFold,vShade;
+  void main(){float side=sign(seat.x+.0001),far=abs(seat.x)/width;float packed=mix(1.,.2,open);float x=side*(width-(1.-far)*width*packed);float freq=mix(2.2,2.2/packed,1.);float fold=sin(seat.x*freq+side*.4+sin(clock*.6+seat.x*.5)*.25*(1.-seat.y));
+  float sag=open*(1.-far)*(.5+.5*seat.y)*0.;vFold=fold;vSeat=vec2(seat.x,seat.y*high);vShade=mix(.78,1.12,fold*.5+.5);vec3 at=vec3(x+fold*.05*open,seat.y*high-sag,fold*.12);at.x+=sin(clock*.7+seat.y*3.)*.05*(1.-seat.y);gl_Position=projectionMatrix*modelViewMatrix*vec4(at,1.);}`;
+const VEIL_FRAGMENT = `varying vec2 vSeat;varying float vFold,vShade;uniform float power,behind,clock,high,hem;uniform vec3 tint;uniform sampler2D stitch;
+  float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+  void main(){vec2 cell=floor(vSeat*9.);float line=floor(hem*9.),under=line-cell.y;float row=mod(under,81.);vec3 blue=vec3(.016,.044,.17),purple=vec3(.075,.018,.13),scarlet=vec3(.24,.018,.03);bool top=under<0.;vec3 base=top?blue*.72:row<27.?purple:row<54.?scarlet:blue;
+  float edge=top?9.:min(mod(row,27.),26.-mod(row,27.));if(edge<1.||(top&&under>-3.&&under<-1.))base=mix(base,vec3(.55,.30,.05),.8);float weave=mod(cell.x+cell.y,2.);base*=.84+.16*weave+.16*(hash(cell)-.5);
+  vec2 place=vec2(mod(cell.x,34.)-3.,26.-mod(row,27.)-4.);float inside=step(0.,place.x)*step(place.x,27.)*step(0.,place.y)*step(place.y,17.)*(top?0.:1.);float thread=texture2D(stitch,(place+.5)/vec2(28.,18.)).a*inside;base=mix(base,mix(vec3(.40,.24,.06),vec3(.62,.42,.14),weave),thread*.62);
+  vec3 c=base*vShade*tint*power+(base*1.6+vec3(.16,.09,.02))*behind*(1.+.2*sin(clock*1.7+vSeat.x*.6))*(.7+.4*vFold);gl_FragColor=vec4(c,1.);}`;
+function cherubStitch() { // 幔子上繡的基路伯：一對張開的翅膀，兩邊是棕樹
+  const rows = ['............................', '.#..#..................#..#.', '..##....................##..', '.####.......#..#.......####.', '...#......#######.......#...', '...#....###.####.###....#...', '..###..##.##....##.##..###..', '..#.#.##.##.####.##.##.#.#..', '.#..#.#.##.##..##.##.#.#..#.', '....#.#.#..######..#.#.#....', '....#...#....##....#...#....', '...##.......####.......##...', '...#.......##..##.......#...', '..###......#....#......###..', '............................', '............................', '............................', '............................'], canvas = newCanvas(28, 18), pen = canvas.getContext('2d'); pen.fillStyle = '#fff';
+  rows.forEach((row, y) => [...row].forEach((dot, x) => { if (dot === '#') pen.fillRect(x, y, 1, 1); })); const texture = new T.CanvasTexture(canvas); texture.magFilter = texture.minFilter = T.NearestFilter; texture.generateMipmaps = false; return texture;
+}
+// valance：書名繡在上面那一段，只有下面拉開
+export function hangVeil(centre, { z = -2, width = P2() ? 7 : 14, high = 13, base = 0.72, tint = '#ffffff', hem = high * 0.6, valance = false } = {}) {
+  const shared = { clock: { value: 0 }, width: { value: width }, high: { value: high }, hem: { value: hem }, power: { value: 0.95 }, behind: { value: 0 }, tint: { value: new T.Color(tint) }, stitch: { value: cherubStitch() } }, cloth = (from, to, open, depth) => {
+    const columns = 220, rows = 14, seat = [], index = []; for (let j = 0; j <= rows; j++) for (let i = 0; i <= columns; i++) seat.push((i / columns * 2 - 1) * width, from + (to - from) * j / rows); for (let j = 0; j < rows; j++) for (let i = 0; i < columns; i++) { if (i === columns / 2 - 1 && !open.solid) continue; const a = j * (columns + 1) + i; index.push(a, a + 1, a + columns + 1, a + 1, a + columns + 2, a + columns + 1); }
+    const geometry = new T.BufferGeometry(); geometry.setAttribute('position', new T.Float32BufferAttribute(new Float32Array(seat.length / 2 * 3), 3)); geometry.setAttribute('seat', new T.Float32BufferAttribute(seat, 2)); geometry.setIndex(index); const mesh = new T.Mesh(geometry, new T.ShaderMaterial({ uniforms: { ...shared, open }, side: T.DoubleSide, vertexShader: VEIL_VERTEX, fragmentShader: VEIL_FRAGMENT })); mesh.position.set(centre, base, depth); mesh.frustumCulled = false; stage.add(mesh); return mesh;
+  }, open = { value: 0 }, mesh = cloth(0, valance ? hem / high : 1, open, z); if (valance) cloth((hem - 0.36) / high, 1, { value: 0, solid: true }, z + 0.16).material.uniforms.behind = { value: 0 }; onUpdate(dt => { shared.clock.value += dt; });
+  const run = (slot, to, seconds) => { const from = slot.value; return tween(seconds, t => { slot.value = from + (to - from) * t; }); };
+  return { mesh, uniforms: { ...shared, open }, open(to = 1, seconds = 3) { play('wind'); return run(open, to, seconds); }, shine(to = 1, seconds = 2) { return run(shared.behind, to, seconds); }, power(to, seconds = 1) { return run(shared.power, to, seconds); } };
+}
+// ── 堆壘：一次一次變高 ──
+export function titheHeap(x, { z = -2, scale = 0.9 } = {}) { let level = 0, heap = null; return { x, grow() { if (level >= 4) return; level += 1; heap?.remove(); heap = new Actor('titheheap:' + level, x, z, { scale }); play('thud'); for (let i = 0; i < 14; i++) sparks().emit({ x: x + (R() - 0.5) * (1 + level), y: 0.9 + R() * level * 0.6, z: z + 0.4, vx: (R() - 0.5) * 0.8, vy: 0.8 + R(), life: 1.2, size: 0.07, color: '#f8dc90', bright: 1.1, g: 1 }); bg(tween(0.4, t => { heap.mesh.scale.y = 0.8 + 0.2 * t + Math.sin(t * Math.PI) * 0.12; })); } }; }
+export const warmth = (x, strength = 1, z = 0) => { const light = { k: strength }; glow(x, 3, z, () => light.k, { c: '#ffce80', dist: 16, k: 16 }); return light; };
